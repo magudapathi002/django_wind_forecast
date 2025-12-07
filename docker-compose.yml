@@ -1,0 +1,72 @@
+version: '3.8'
+services:
+  timescaledb:
+    image: timescale/timescaledb-ha:pg14-latest
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=wind
+    ports:
+      - 5432:5432
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data
+    ports:
+      - 9000:9000
+    volumes:
+      - minio_data:/data
+
+  redis:
+    image: redis:7
+    ports:
+      - 6379:6379
+
+  web:
+    build: ./backend
+    command: sh -c "./entrypoint.sh runserver 0.0.0.0:8000"
+    volumes:
+      - ./backend:/app
+    ports:
+      - 8000:8000
+    env_file: .env
+    depends_on:
+      - timescaledb
+      - minio
+      - redis
+
+  worker:
+    build: ./backend
+    command: sh -c "./entrypoint.sh celery_worker"
+    volumes:
+      - ./backend:/app
+    env_file: .env
+    depends_on:
+      - timescaledb
+      - minio
+      - redis
+
+  beat:
+    build: ./backend
+    command: sh -c "./entrypoint.sh celery_beat"
+    volumes:
+      - ./backend:/app
+    env_file: .env
+    depends_on:
+      - timescaledb
+      - minio
+      - redis
+
+volumes:
+  timescaledb_data:
+  minio_data:
